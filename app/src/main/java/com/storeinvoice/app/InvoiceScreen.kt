@@ -96,14 +96,7 @@ class InvoiceScreen(private val act: MainActivity) {
         val cName = cf("Customer name", { it.name }, { p, s -> p.copy(name = s) })
         val c1 = cf("Address line 1", { it.addr1 }, { p, s -> p.copy(addr1 = s) }); val c2 = cf("Address line 2", { it.addr2 }, { p, s -> p.copy(addr2 = s) })
         val cCity = cf("City", { it.city }, { p, s -> p.copy(city = s) })
-        val cState = AutoCompleteTextView(act).apply {
-            hint = "State"; setText(d.cust.state); setAdapter(ArrayAdapter(act, android.R.layout.simple_dropdown_item_1line, States.names)); threshold = 1; setSingleLine()
-            addTextChangedListener(object : android.text.TextWatcher {
-                override fun afterTextChanged(s: android.text.Editable?) { d.cust = d.cust.copy(state = s.toString()) }
-                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            })
-        }
+        val cState = ui.autoField("State", d.cust.state, States.names) { d.cust = d.cust.copy(state = it) }
         custFields.add(cState to { p: Party -> p.state })
         val cPin = cf("PIN code", { it.pin }, { p, s -> p.copy(pin = s) }, ui.NUM)
         val cPh = cf("Phone number", { it.phone }, { p, s -> p.copy(phone = s) }, ui.PHONE); val cMail = cf("Email ID", { it.email }, { p, s -> p.copy(email = s) }, ui.EMAIL)
@@ -144,7 +137,7 @@ class InvoiceScreen(private val act: MainActivity) {
             }.also { it.layoutParams = ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 4) })
 
         return ui.scroll(ui.col(
-            ui.h2("Customer"), ui.text("Saved customer", 12f, true, ui.sub), custSp, cName, c1, c2, cCity, cState, cPin, cPh, cMail,
+            ui.h2("Customer"), ui.text("Saved customer", 12f, true, ui.sub).also { it.setPadding(ui.dp(6), ui.dp(10), 0, ui.dp(2)) }, custSp, cName, c1, c2, cCity, cState, cPin, cPh, cMail,
             ui.h2("Invoice details"), f("Till number", d.till) { d.till = it },
             orderF, ui.btn("Generate new order number", false) { orderF.setText(repo.newOrderNo()) },
             f("Created by", d.createdBy) { d.createdBy = it }, dt, f("Payment method", d.pay) { d.pay = it },
@@ -174,10 +167,10 @@ class InvoiceScreen(private val act: MainActivity) {
 
     /** Full-screen PDF preview with share / export / open actions. Also used by invoice history. */
     fun showPdf(file: File, orderNo: String, onClose: (() -> Unit)?) {
-        val pages = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.parseColor("#CBD2D9")); setPadding(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(8)) }
+        val pages = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.parseColor(if (ui.dark) "#14161A" else "#CBD2D9")); setPadding(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(8)) }
         try { PdfExport.render(file).forEach { b -> pages.addView(ImageView(act).apply { setImageBitmap(b); adjustViewBounds = true; setBackgroundColor(Color.WHITE) }, ui.lp(m = 4)) } }
         catch (e: Exception) { pages.addView(ui.text("Preview unavailable: ${e.message}")) }
-        val dlg = Dialog(act, android.R.style.Theme_Material_Light_NoActionBar)
+        val dlg = Dialog(act, if (ui.dark) android.R.style.Theme_Material_NoActionBar else android.R.style.Theme_Material_Light_NoActionBar)
         fun uri() = FileProvider.getUriForFile(act, "${act.packageName}.fileprovider", file)
         val bar = ui.row(
             ui.btn("Share", false) { try { act.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("application/pdf").putExtra(Intent.EXTRA_STREAM, uri()).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share invoice")) } catch (e: Exception) { ui.toast(e.message ?: "Share failed") } },

@@ -21,3 +21,9 @@ Local build: `gradle assembleDebug` (JDK 17, Android SDK 34).
 * Order number is editable (SOA + 12 digits). History has **Re-create**, which loads a saved invoice back into the form so a lost/deleted record can be rebuilt with the same date and order number.
 * Barcodes now follow the invoice content directly (no blank gap); terms follow on the same page when they fit.
 * Labels above every field. Same package id as V1 - export a JSON backup first; GitHub debug builds use a new signing key each run, so uninstall the old APK before installing a new build and re-import.
+
+## V2.1 - PillTrack-style redesign
+* Floating dark pill navigation with elastic drag: slide your finger across it and the highlight springs into place on release.
+* New top bar (store name + large title, back button on sub-screens, light/dark toggle). Dark mode follows the phone on first launch.
+* Rounded cards, filled rounded inputs, pill buttons with press animation, staggered fade-in on every screen, redesigned dashboard (hero card, quick access, recent invoices) and a new 3D-style launcher icon.
+* All colours live in one class (`Pal` in `Ui.kt`) - send the exact PillTrack hex codes and they can be swapped in one edit.

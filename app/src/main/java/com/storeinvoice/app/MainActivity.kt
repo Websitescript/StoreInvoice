@@ -5,6 +5,10 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -20,28 +24,59 @@ class MainActivity : Activity() {
     lateinit var ui: Ui
     private lateinit var content: FrameLayout
     private lateinit var titleTv: TextView
+    private lateinit var subTv: TextView
+    private lateinit var backBtn: View
+    private lateinit var nav: PillNav
     private lateinit var inv: InvoiceScreen
     private var current = "home"
     private var pendingFile: File? = null
+    private val tabs = listOf("home", "invoice", "products", "customers", "history")
     private val money = NumberFormat.getCurrencyInstance(Locale("en", "IN"))
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        repo = Repo(this); ui = Ui(this); inv = InvoiceScreen(this)
-        titleTv = ui.text("Store Invoice Generator", 18f, true, Color.WHITE).apply { setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14)); setBackgroundColor(ui.accent) }
-        content = FrameLayout(this)
-        val nav = LinearLayout(this).apply { setBackgroundColor(Color.WHITE) }
-        listOf("home" to "Home", "invoice" to "Invoice", "products" to "Products", "customers" to "Customers", "history" to "History").forEach { (k, l) ->
-            nav.addView(TextView(this).apply { text = l; textSize = 12f; gravity = Gravity.CENTER; setTextColor(ui.accent); setTypeface(null, Typeface.BOLD); setPadding(0, ui.dp(12), 0, ui.dp(12)); setOnClickListener { go(k) } }, ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val prefs = getSharedPreferences("ui", MODE_PRIVATE)
+        val sysDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val dark = prefs.getBoolean("dark", sysDark)
+        setTheme(if (dark) android.R.style.Theme_Material_NoActionBar else android.R.style.Theme_Material_Light_NoActionBar)
+        repo = Repo(this); ui = Ui(this, dark); inv = InvoiceScreen(this)
+        window.setBackgroundDrawable(ColorDrawable(ui.pal.bg))
+        window.statusBarColor = ui.pal.bg; window.navigationBarColor = ui.pal.bg
+        var flags = 0
+        if (!dark) { flags = flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR; if (Build.VERSION.SDK_INT >= 26) flags = flags or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR }
+        window.decorView.systemUiVisibility = flags
+
+        backBtn = ui.iconBtn(Icons.BACK) { go("home") }.apply { visibility = View.GONE }
+        subTv = ui.text(repo.store.name, 12f, false, ui.sub)
+        titleTv = ui.text("", 26f, true)
+        val titles = ui.col(subTv, titleTv, pad = 0)
+        val themeBtn = ui.iconBtn(if (dark) Icons.SUN else Icons.MOON) { prefs.edit().putBoolean("dark", !dark).apply(); recreate() }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(ui.dp(20), ui.dp(14), ui.dp(20), ui.dp(6))
+            addView(backBtn, ui.lp(ui.dp(44), ui.dp(44)).also { it.rightMargin = ui.dp(12) })
+            addView(titles, ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(themeBtn)
         }
-        setContentView(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.parseColor("#F3F6F8")); addView(titleTv); addView(content, ui.lp(h = 0, wt = 1f)); addView(nav) })
+        content = FrameLayout(this)
+        nav = PillNav(this, ui, listOf("Home" to Icons.HOME, "Invoice" to Icons.RECEIPT, "Products" to Icons.BOX, "Customers" to Icons.PEOPLE, "History" to Icons.HISTORY)) { go(tabs[it]) }
+        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(header); addView(content, ui.lp(h = 0, wt = 1f)) }
+        setContentView(FrameLayout(this).apply {
+            setBackgroundColor(ui.pal.bg); addView(column, FrameLayout.LayoutParams(-1, -1))
+            addView(nav, FrameLayout.LayoutParams(-1, ui.dp(66), Gravity.BOTTOM).apply { setMargins(ui.dp(22), 0, ui.dp(22), ui.dp(18)) })
+        })
         go("home")
     }
 
-    private fun show(v: View, title: String) { content.removeAllViews(); content.addView(v); titleTv.text = title }
+    private fun show(v: View, title: String) {
+        content.removeAllViews()
+        (v as? ScrollView)?.let { it.clipToPadding = false; it.setPadding(0, 0, 0, ui.dp(112)); (it.getChildAt(0) as? ViewGroup)?.let { g -> ui.stagger(g) } }
+        content.addView(v); titleTv.text = title; subTv.text = repo.store.name
+    }
 
     fun go(k: String) {
         current = k
+        nav.select(tabs.indexOf(k))
+        backBtn.visibility = if (k in tabs) View.GONE else View.VISIBLE
         when (k) {
             "home" -> home(); "invoice" -> show(inv.view(), "Create Invoice"); "products" -> products(); "customers" -> customers(); "history" -> history()
             "store" -> storeSettings(); "types" -> types(); "backup" -> backup()
@@ -49,21 +84,39 @@ class MainActivity : Activity() {
     }
     override fun onBackPressed() { if (current != "home") go("home") else super.onBackPressed() }
 
-    private fun stateField(v: String) = AutoCompleteTextView(this).apply { hint = "State"; setText(v); setAdapter(ArrayAdapter(this@MainActivity, android.R.layout.simple_dropdown_item_1line, States.names)); threshold = 1; setSingleLine() }
+    private fun stateField(v: String) = ui.autoField("State", v, States.names)
 
     // ---------------- Dashboard ----------------
-    private fun stat(n: Int, l: String) = ui.card(ui.text(n.toString(), 24f, true, ui.accent), ui.text(l, 12f, false, ui.sub)).also { it.layoutParams = ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 4) }
-    private fun home(): Unit = show(ui.scroll(ui.col(
-        ui.row(stat(repo.invoices.size, "Invoices"), stat(repo.products.size, "Products"), stat(repo.customers.size, "Customers")),
-        ui.btn("＋ Create new invoice") { inv.reset(); go("invoice") }.also { it.layoutParams = ui.lp(m = 6) },
-        ui.btn("Store settings", false) { go("store") }.also { it.layoutParams = ui.lp(m = 6) },
-        ui.btn("Product types, HSN & tax", false) { go("types") }.also { it.layoutParams = ui.lp(m = 6) },
-        ui.btn("Backup & restore", false) { go("backup") }.also { it.layoutParams = ui.lp(m = 6) })), "Dashboard")
+    private fun stat(n: Int, l: String) = ui.card(ui.text(n.toString(), 26f, true, ui.accent), ui.text(l, 12f, false, ui.sub)).also { it.layoutParams = ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, 4) }
+
+    private fun link(title: String, sub: String, key: String) = ui.clickable(ui.card(
+        ui.row(ui.col(ui.text(title, 15f, true), ui.text(sub, 12f, false, ui.sub), pad = 0).also { it.layoutParams = ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) },
+            IconView(this, Icons.CHEVRON, ui.sub).also { it.layoutParams = ui.lp(ui.dp(24), ui.dp(24)) }))) { go(key) }
+
+    private fun home(): Unit {
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(ui.dp(22), ui.dp(22), ui.dp(22), ui.dp(22)); layoutParams = ui.lp(m = 6); elevation = ui.dp(4).toFloat()
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(ui.pal.heroA, ui.pal.heroB)).apply { cornerRadius = ui.dp(28).toFloat() }
+            addView(ui.text("Ready to bill?", 22f, true, Color.WHITE))
+            addView(ui.text("Create a GST invoice that matches your store receipt exactly.", 13f, false, Color.parseColor("#D9FFFFFF")).also { it.setPadding(0, ui.dp(4), 0, ui.dp(16)) })
+            addView(ui.btn("＋  New invoice") { inv.reset(); go("invoice") }.apply { background = ui.round(Color.WHITE, 28); setTextColor(Color.parseColor("#0F766E")) })
+        }
+        val recent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        repo.invoices.sortedByDescending { it.createdAt }.take(3).forEach { r ->
+            recent.addView(ui.clickable(ui.card(ui.row(
+                ui.col(ui.text(r.orderNo, 14f, true), ui.text("${r.customer} · ${r.dateTime}", 12f, false, ui.sub), pad = 0).also { it.layoutParams = ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) },
+                ui.text(money.format(r.total.toBigDecimalOrNull() ?: BigDecimal.ZERO), 14f, true, ui.accent)))) { inv.openSaved(r) })
+        }
+        show(ui.scroll(ui.col(hero, ui.row(stat(repo.invoices.size, "Invoices"), stat(repo.products.size, "Products"), stat(repo.customers.size, "Customers")),
+            ui.h2("Quick access"), link("Store settings", "Name, address, CIN, Regd. office, website, email", "store"),
+            link("Product types, HSN & tax", "Default HSN and GST per type", "types"), link("Backup & restore", "Export, import and restore your data", "backup"),
+            *(if (repo.invoices.isEmpty()) arrayOf() else arrayOf<View>(ui.h2("Recent invoices"), recent)))), "Dashboard")
+    }
 
     // ---------------- generic searchable list ----------------
     private fun searchList(title: String, add: String, onAdd: () -> Unit, rows: (String) -> List<View>) {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        fun fill(q: String) { box.removeAllViews(); val r = rows(q); if (r.isEmpty()) box.addView(ui.text("Nothing here yet.", 14f, false, ui.sub)); r.forEach { box.addView(it) } }
+        fun fill(q: String) { box.removeAllViews(); val r = rows(q); if (r.isEmpty()) box.addView(ui.text("Nothing here yet.", 14f, false, ui.sub).also { it.setPadding(ui.dp(8), ui.dp(16), 0, 0) }); r.forEach { box.addView(it) }; if (q.isBlank()) ui.stagger(box) }
         val s = ui.field("Search", "", ui.PLAIN) { fill(it) }; fill("")
         val head = if (add.isEmpty()) ui.col(s, pad = 0) else ui.col(ui.btn(add) { onAdd() }, s, pad = 0)
         show(ui.scroll(ui.col(head, box)), title)
